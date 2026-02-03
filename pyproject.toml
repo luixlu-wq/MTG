@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maptogo-collector"
+version = "0.1.0"
+description = "Map-to-go 5A data collector"
+requires-python = ">=3.10"
+dependencies = [
+  "httpx[http2]",
+  "beautifulsoup4",
+  "lxml",
+  "pydantic",
+  "pydantic-settings",
+  "tenacity",
+  "typer",
+  "rich",
+  "sqlite-utils"
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

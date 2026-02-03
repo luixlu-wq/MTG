@@ -1,0 +1,99 @@
+from .http import post_form
+from ..config import settings
+from ..utils.geo_score import score_candidate
+
+
+def _spot_query(name: str) -> str:
+    return f"""
+    [out:json][timeout:25];
+    (
+      nwr["name"="{name}"](area:3600065627);
+      nwr["name:zh"="{name}"](area:3600065627);
+      nwr["name"~"{name}"]["tourism"](area:3600065627);
+      nwr["name:zh"~"{name}"]["tourism"](area:3600065627);
+    );
+    out center 60;
+    """
+
+
+def _poi_query(lat: float, lon: float, radius: int = 1500) -> str:
+    return f"""
+    [out:json][timeout:25];
+    (
+      nwr(around:{radius},{lat},{lon})["amenity"="restaurant"];
+      nwr(around:{radius},{lat},{lon})["tourism"="hotel"];
+      nwr(around:{radius},{lat},{lon})["amenity"="toilets"];
+      nwr(around:{radius},{lat},{lon})["tourism"="viewpoint"];
+      nwr(around:{radius},{lat},{lon})["tourism"="information"];
+      nwr(around:{radius},{lat},{lon})["tourism"="attraction"];
+    );
+    out center 300;
+    """
+
+
+def _center(e):
+    if "lat" in e and "lon" in e:
+        return e["lat"], e["lon"]
+    c = e.get("center")
+    if c and "lat" in c and "lon" in c:
+        return c["lat"], c["lon"]
+    return None
+
+
+async def geocode_best(name: str, province: str | None = None) -> dict | None:
+    data = await post_form(settings.OVERPASS_URL, {"data": _spot_query(name)})
+    elems = data.get("elements", [])
+    candidates = []
+
+    for e in elems:
+        c = _center(e)
+        if not c:
+            continue
+        tags = e.get("tags", {})
+        s = score_candidate(name, province, tags)
+        candidates.append((s, e, c, tags))
+
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    best_score, best_e, (lat, lon), tags = candidates[0]
+
+    return {
+        "lat": lat,
+        "lon": lon,
+        "confidence": float(best_score),
+        "source": "osm_overpass_scored",
+        "osm": {"type": best_e.get("type"), "id": best_e.get("id"), "tags": tags},
+        "alternatives": [
+            {
+                "confidence": float(s),
+                "lat": _center(e)[0] if _center(e) else None,
+                "lon": _center(e)[1] if _center(e) else None,
+                "osm_type": e.get("type"),
+                "osm_id": e.get("id"),
+                "name": (t.get("name:zh") or t.get("name") or "")
+            }
+            for (s, e, _, t) in candidates[1:6]
+        ]
+    }
+
+
+async def nearby_pois(lat: float, lon: float, radius: int = 1500) -> list[dict]:
+    data = await post_form(settings.OVERPASS_URL, {"data": _poi_query(lat, lon, radius)})
+    out = []
+    for e in data.get("elements", []):
+        c = e.get("center") or {}
+        elat = e.get("lat", c.get("lat"))
+        elon = e.get("lon", c.get("lon"))
+        if elat is None or elon is None:
+            continue
+        tags = e.get("tags", {})
+        out.append({
+            "name": tags.get("name") or tags.get("name:zh") or "Unnamed",
+            "type": tags.get("amenity") or tags.get("tourism") or "poi",
+            "lat": elat,
+            "lon": elon,
+            "tags": tags,
+        })
+    return out

@@ -1,0 +1,9 @@
+httpx[http2]
+beautifulsoup4
+lxml
+pydantic
+pydantic-settings
+tenacity
+typer
+rich
+sqlite-utils
