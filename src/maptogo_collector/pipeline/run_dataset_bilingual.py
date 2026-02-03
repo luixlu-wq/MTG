@@ -13,16 +13,30 @@ SYSTEM_EN = (
 )
 
 
+def _extract_json(text: str) -> dict | None:
+    if not text:
+        return None
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        return None
+    try:
+        return json.loads(text[start:end + 1])
+    except json.JSONDecodeError:
+        return None
+
+
 async def zh_to_en_sample(sample: dict, model: str) -> dict:
     msgs = sample["messages"]
     user_zh = msgs[1]["content"]
     asst_zh = msgs[2]["content"]
 
     prompt = (
-        "Translate the following into English with a friendly tour-guide tone.\n"
+        "Translate the USER and ASSISTANT to English with a friendly tour-guide tone.\n"
         "IMPORTANT:\n"
         "- Keep the JSON block exactly as-is (do not translate keys or values inside JSON).\n"
-        "- Only translate natural language outside the JSON block.\n\n"
+        "- Only translate natural language outside the JSON block.\n"
+        "- Return ONLY JSON with keys: user_en, assistant_en.\n\n"
         "USER:\n"
         f"{user_zh}\n\n"
         "ASSISTANT:\n"
@@ -38,11 +52,15 @@ async def zh_to_en_sample(sample: dict, model: str) -> dict:
         temperature=0.1
     )
 
+    parsed = _extract_json(en) or {}
+    user_en = parsed.get("user_en") or user_zh
+    asst_en = parsed.get("assistant_en") or en
+
     return {
         "messages": [
             {"role": "system", "content": SYSTEM_EN},
-            {"role": "user", "content": user_zh},
-            {"role": "assistant", "content": en},
+            {"role": "user", "content": user_en},
+            {"role": "assistant", "content": asst_en},
         ],
         "meta": {"lang": "en", "source_lang": "zh"}
     }

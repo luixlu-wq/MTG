@@ -1,16 +1,24 @@
+import re
+
 from .http import post_form
 from ..config import settings
 from ..utils.geo_score import score_candidate
 
 
+def _escape_osm_value(s: str) -> str:
+    return (s or "").replace("\\", "\\\\").replace('"', '\\"')
+
+
 def _spot_query(name: str) -> str:
+    exact = _escape_osm_value(name)
+    regex = re.escape(name)
     return f"""
     [out:json][timeout:25];
     (
-      nwr["name"="{name}"](area:3600065627);
-      nwr["name:zh"="{name}"](area:3600065627);
-      nwr["name"~"{name}"]["tourism"](area:3600065627);
-      nwr["name:zh"~"{name}"]["tourism"](area:3600065627);
+      nwr["name"="{exact}"](area:3600065627);
+      nwr["name:zh"="{exact}"](area:3600065627);
+      nwr["name"~"{regex}"]["tourism"](area:3600065627);
+      nwr["name:zh"~"{regex}"]["tourism"](area:3600065627);
     );
     out center 60;
     """
@@ -26,6 +34,14 @@ def _poi_query(lat: float, lon: float, radius: int = 1500) -> str:
       nwr(around:{radius},{lat},{lon})["tourism"="viewpoint"];
       nwr(around:{radius},{lat},{lon})["tourism"="information"];
       nwr(around:{radius},{lat},{lon})["tourism"="attraction"];
+      nwr(around:{radius},{lat},{lon})["amenity"="parking"];
+      nwr(around:{radius},{lat},{lon})["amenity"="bicycle_parking"];
+      nwr(around:{radius},{lat},{lon})["highway"="bus_stop"];
+      nwr(around:{radius},{lat},{lon})["public_transport"="station"];
+      nwr(around:{radius},{lat},{lon})["public_transport"="stop_position"];
+      nwr(around:{radius},{lat},{lon})["railway"="station"];
+      nwr(around:{radius},{lat},{lon})["railway"="subway_entrance"];
+      nwr(around:{radius},{lat},{lon})["entrance"];
     );
     out center 300;
     """

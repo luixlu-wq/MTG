@@ -23,13 +23,21 @@ _CN_PROVINCES = [
     "香港特别行政区","澳门特别行政区","台湾省"
 ]
 
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_YEAR_ONLY_RE = re.compile(r"^(?:19|20)\d{2}年?$")
+_BAD_NAME_HINTS = [
+    "评定年度", "评定名单", "名单", "公告", "通知", "附件", "来源", "链接",
+    "文化和旅游部", "文化和旅游", "文旅部", "国家", "试点", "监督", "示范",
+    "指标", "考核", "结果", "序号", "年份"
+]
+
 # Match patterns like:
 # 八达岭—慕田峪长城旅游区, 北京市, 2007年
 # 衡水市衡水湖旅游景区 2024年
 _RE_ITEM = re.compile(
     r"""
-    (?P<name>[^,;\n]{2,80}?)        # name
-    (?:[,，]\s*(?P<prov>[^,;\n]{2,20}))?   # optional province
+    (?P<name>[^,;，；\n]{2,80}?)        # name
+    (?:[,，]\s*(?P<prov>[^,;，；\n]{2,20}))?   # optional province
     (?:[,，]|\s)+
     (?P<year>(?:19|20)\d{2})\s*年
     """,
@@ -39,6 +47,21 @@ _RE_ITEM = re.compile(
 # Sometimes the fallback endpoint groups by province, then lists items like:
 # 河北  衡水市衡水湖旅游景区2024年
 _RE_INLINE = re.compile(r"(?P<name>[^0-9]{2,80}?)(?P<year>(?:19|20)\d{2})年")
+
+
+def _is_plausible_name(name: str) -> bool:
+    if not name:
+        return False
+    name = name.strip(" \t-—·•")
+    if len(name) < 2 or len(name) > 60:
+        return False
+    if not _CJK_RE.search(name):
+        return False
+    if _YEAR_ONLY_RE.fullmatch(name):
+        return False
+    if any(h in name for h in _BAD_NAME_HINTS):
+        return False
+    return True
 
 
 def _normalize_whitespace(text: str) -> str:
@@ -52,7 +75,7 @@ def _parse_from_text(text: str, source_url: str) -> list[MctSpot]:
     text = _normalize_whitespace(text)
     hits: list[MctSpot] = []
 
-    # Add commas around common delimiters to make regex easier
+    # Normalize Chinese punctuation to improve regex matches
     text2 = text.replace("；", ";").replace("，", ",")
     for m in _RE_ITEM.finditer(text2):
         name = m.group("name").strip()
@@ -60,8 +83,10 @@ def _parse_from_text(text: str, source_url: str) -> list[MctSpot]:
         year = int(m.group("year"))
 
         # Filter obvious non-spot text
-        if len(name) < 2:
+        if not _is_plausible_name(name):
             continue
+        if prov and prov not in _CN_PROVINCES:
+            prov = None
 
         hits.append(MctSpot(name=name, province=prov, year=year, source_url=source_url))
 
@@ -79,7 +104,7 @@ def _dedupe(spots: list[MctSpot]) -> list[MctSpot]:
 
 
 async def fetch_mct_5a_list() -> list[MctSpot]:
-    # Primary: official query page (has a big text block listing spots) :contentReference[oaicite:3]{index=3}
+    # Primary: official query page (has a big text block listing spots)
     primary_url = settings.MCT_5A_URL
     html = await get_text(primary_url)
     soup = BeautifulSoup(html, "lxml")
@@ -88,7 +113,7 @@ async def fetch_mct_5a_list() -> list[MctSpot]:
     page_text = soup.get_text("\n")
     spots = _parse_from_text(page_text, source_url=primary_url)
 
-    # Fallback: data service page that also lists 5A attractions :contentReference[oaicite:4]{index=4}
+    # Fallback: data service page that also lists 5A attractions
     if len(spots) < 50:
         fallback_url = "https://sjfw.mct.gov.cn/site/dataservice/rural?type=10"
         try:
@@ -106,6 +131,8 @@ async def fetch_mct_5a_list() -> list[MctSpot]:
                 m = _RE_INLINE.search(ln)
                 if m:
                     name = m.group("name").strip()
+                    if not _is_plausible_name(name):
+                        continue
                     year = int(m.group("year"))
                     out2.append(MctSpot(name=name, province=cur_prov, year=year, source_url=fallback_url))
             spots.extend(out2)

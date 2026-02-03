@@ -1,3 +1,4 @@
+README.md
 pyproject.toml
 src/maptogo_collector/__init__.py
 src/maptogo_collector/__main__.py
@@ -18,11 +19,25 @@ src/maptogo_collector/clients/mct_5a.py
 src/maptogo_collector/clients/ollama.py
 src/maptogo_collector/clients/overpass.py
 src/maptogo_collector/clients/pexels.py
+src/maptogo_collector/clients/tiktok.py
+src/maptogo_collector/clients/tripcom_partner_api.py
+src/maptogo_collector/clients/tripcom_travel_guide.py
+src/maptogo_collector/clients/wikidata.py
+src/maptogo_collector/clients/wikidata_sparql.py
 src/maptogo_collector/clients/wikipedia_zh.py
+src/maptogo_collector/clients/youtube.py
+src/maptogo_collector/pipeline/backfill_wikidata_website.py
+src/maptogo_collector/pipeline/clean_spots.py
 src/maptogo_collector/pipeline/incremental.py
+src/maptogo_collector/pipeline/merge_wikidata_batch.py
 src/maptogo_collector/pipeline/run.py
 src/maptogo_collector/pipeline/run_dataset.py
 src/maptogo_collector/pipeline/run_dataset_bilingual.py
+src/maptogo_collector/pipeline/social_collect.py
+src/maptogo_collector/pipeline/social_vacuum.py
+src/maptogo_collector/pipeline/update_social_registry.py
+src/maptogo_collector/pipeline/wikidata_batch.py
+src/maptogo_collector/pipeline/youtube_channels.py
 src/maptogo_collector/rag/index_chroma.py
 src/maptogo_collector/utils/dataset.py
 src/maptogo_collector/utils/fingerprint.py
@@ -30,3 +45,6 @@ src/maptogo_collector/utils/geo_score.py
 src/maptogo_collector/utils/geo_tile.py
 src/maptogo_collector/utils/hash.py
 src/maptogo_collector/utils/normalize_cn.py
+src/maptogo_collector/utils/social_registry.py
+src/maptogo_collector/utils/tripcom_urls.py
+src/maptogo_collector/utils/validate.py

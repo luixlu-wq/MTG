@@ -87,6 +87,18 @@ def get_spot_content_fingerprint(spot_id: str) -> str | None:
     return row[0] if row and row[0] else None
 
 
+def get_spot_fingerprint(spot_id: str) -> str | None:
+    init_db()
+    con = connect()
+    cur = con.execute(
+        "SELECT fingerprint FROM spots WHERE id = ?",
+        (spot_id,)
+    )
+    row = cur.fetchone()
+    con.close()
+    return row[0] if row and row[0] else None
+
+
 def existing_media_local_paths(spot_id: str) -> set[str]:
     init_db()
     con = connect()

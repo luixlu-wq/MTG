@@ -16,7 +16,8 @@ dependencies = [
   "tenacity",
   "typer",
   "rich",
-  "sqlite-utils"
+  "sqlite-utils",
+  "huggingface_hub"
 ]
 
 [tool.setuptools]

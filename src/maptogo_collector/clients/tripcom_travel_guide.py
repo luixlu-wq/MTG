@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+import httpx
 from bs4 import BeautifulSoup
 
 from .http import get_text
@@ -71,7 +72,26 @@ async def fetch_tripcom_attraction_by_url(url: str) -> dict:
     Scrape a Trip.com travel-guide attraction page (HTML).
     NOTE: Trip.com changes DOM often; this uses multiple fallbacks.
     """
-    html = await get_text(url)
+    # Trip.com often returns 404 for invalid/expired URLs. Don't retry via shared get_text().
+    try:
+        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as c:
+            r = await c.get(url, headers={"User-Agent": "MapToGoCollector/0.1"})
+            if r.status_code >= 400:
+                return {
+                    "source": "tripcom_travel_guide",
+                    "url": url,
+                    "error": "http_error",
+                    "status": r.status_code,
+                }
+            html = r.text
+    except httpx.HTTPError as e:
+        return {
+            "source": "tripcom_travel_guide",
+            "url": url,
+            "error": "http_error",
+            "status": None,
+            "detail": str(e),
+        }
     soup = BeautifulSoup(html, "lxml")
 
     # Title candidates

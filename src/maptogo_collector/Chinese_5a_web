@@ -1,0 +1,181 @@
+Chinese 5A Attractions: Source-of-Truth Table + Enrichment & Social Targets
+============================================================================
+
+Authoritative / Canonical Sources (for the 5A list)
+---------------------------------------------------
+1) Ministry of Culture & Tourism (MCT) official list (5A query page)
+   - URL: https://zwfw.mct.gov.cn/wycx/5ajlyjq/
+   - Use: canonical list, approval year
+   - Notes: page text format can change; treat as ground truth
+
+2) MCT announcement releases (official notices)
+   - Example: https://www.gov.cn/lianbo/bumen/202402/content_6931274.htm
+   - Use: change log, new 5A approvals with date
+
+3) Provincial culture & tourism portals
+   - Example: Henan Gov release mirrors list: https://www.henan.gov.cn/2024/02-07/2947345.html
+   - Use: verification & regional metadata
+
+
+Open Data Enrichment Sources (safe + scalable)
+----------------------------------------------
+1) OpenStreetMap (OSM) / Geofabrik China extract
+   - URL: https://download.geofabrik.de/asia/china.html
+   - Use: coords, POIs, tags, websites, opening_hours
+   - License: ODbL (share-alike for derived DB)
+
+2) Wikidata (CC0)
+   - URL: https://www.wikidata.org/
+   - Use: aliases, multilingual labels, official website, coords, wiki links
+   - License: CC0 (public domain)
+
+3) OSMNames (ODbL)
+   - URL: https://osmnames.org/download/
+   - Use: name normalization / disambiguation
+
+
+Social / UGC Sources (official API only)
+----------------------------------------
+1) YouTube Data API v3
+   - URL: https://developers.google.com/youtube/v3
+   - Policy: comply with YouTube API Terms & Developer Policies
+
+2) TikTok for Developers (Display API / Research API)
+   - URL: https://developers.tiktok.com/
+   - Note: Display API only returns authorized user videos, no global search
+
+3) Rednote (Xiaohongshu) Open Platform
+   - URL: https://school.xiaohongshu.com/en/open/
+   - Note: Open platform is commerce/merchant-focused; no public content search API
+
+
+Social Registry (manual mapping)
+--------------------------------
+Path: data/raw/social_registry.json
+Example structure:
+{
+  "黄山风景区": {
+    "youtube_channel_id": "UCxxxx",
+    "youtube_query": "黄山风景区 官方",
+    "tiktok_user": "huangshan_official",
+    "rednote_note": "partner access required"
+  }
+}
+
+Government/Open Data Registry (manual mapping)
+----------------------------------------------
+Path: data/raw/gov_sources.json
+Example structure:
+{
+  "黄山风景区": {
+    "urls": [
+      "https://<prov_or_city_tourism_bureau>/huangshan.html"
+    ]
+  }
+}
+
+Government Bureau Index (for bulk build)
+----------------------------------------
+Path: data/raw/gov_bureaus.json
+Example structure:
+{
+  "bureaus": [
+    {"name": "安徽省文化和旅游厅", "url": "https://<prov_bureau>/"}
+  ]
+}
+
+
+Recommended Pipeline (Canonical -> Enrich -> Social)
+----------------------------------------------------
+Step A: Build canonical list
+  - Pull MCT list + MCT announcements + provincial confirmations
+  - Normalize name, province, year
+
+Step B: Enrich with Wikidata
+  - For each spot, query by label (zh) and pull:
+    - labels, desc, official website, coords, wiki links
+
+Step C: Enrich with OSM
+  - Use Overpass for geocode + nearby POIs
+  - If heavy, use Geofabrik extract offline + osmium/pyosmium
+
+Step D: Social
+  - YouTube: search “{spot} 5A 景区”, ingest basic metadata
+  - TikTok: only via authorized accounts; optional
+  - Rednote: manual/partner access only
+
+
+Commands (local)
+---------------
+1) Social collection:
+   python -m maptogo_collector social-collect --max-spots 50 --youtube-per-spot 3
+
+2) Wikidata batch by label:
+   python -m maptogo_collector wikidata-batch --max-spots 200
+
+3) Merge Wikidata batch into spots:
+   python -m maptogo_collector wikidata-merge
+
+4) YouTube channel discovery:
+   python -m maptogo_collector youtube-channels --max-spots 200 --channels-per-spot 3
+
+5) Vacuum YouTube records by TTL:
+   python -m maptogo_collector social-vacuum --ttl-days 90
+
+6) Update social registry from YouTube channels:
+   python -m maptogo_collector social-registry-update
+
+7) Dry-run social registry update:
+   python -m maptogo_collector social-registry-update --dry-run
+
+8) Backfill wikidata_official_website in spots:
+   python -m maptogo_collector wikidata-backfill
+
+9) Backfill and replace spots.jsonl (with backup):
+   python -m maptogo_collector wikidata-backfill --replace
+
+10) Backfill and replace without backup:
+   python -m maptogo_collector wikidata-backfill --replace --no-backup
+
+11) Backfill details from Wikidata batch (no crawl):
+   python -m maptogo_collector details-backfill
+
+12) Backfill details and replace spots.jsonl:
+   python -m maptogo_collector details-backfill --replace
+
+13) Backfill details from Wikipedia extract (no crawl):
+   python -m maptogo_collector details-backfill-wikipedia
+
+14) Build gov_sources.json from bureau index:
+   python -m maptogo_collector gov-registry-build
+
+15) Validate gov_sources.json against whitelist:
+   python -m maptogo_collector gov-validate
+
+16) Summarize gov crawler errors:
+   python -m maptogo_collector gov-error-summary
+
+17) Hugging Face tourism report:
+   python -m maptogo_collector hf-report
+
+
+Sample Overpass query
+---------------------
+[out:json][timeout:25];
+(
+  nwr["name"="黄山风景区"](area:3600065627);
+  nwr["name:zh"="黄山风景区"](area:3600065627);
+  nwr["name"~"黄山风景区"]["tourism"](area:3600065627);
+  nwr["name:zh"~"黄山风景区"]["tourism"](area:3600065627);
+);
+out center 60;
+
+
+Sample Wikidata SPARQL (label search)
+-------------------------------------
+SELECT ?item ?itemLabel ?coord ?officialWebsite WHERE {
+  ?item rdfs:label "黄山风景区"@zh .
+  OPTIONAL { ?item wdt:P625 ?coord . }
+  OPTIONAL { ?item wdt:P856 ?officialWebsite . }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "zh,en". }
+}
