@@ -17,6 +17,7 @@ from .pipeline.backfill_wikidata_website import backfill_wikidata_official_websi
 from .pipeline.validate_tripcom_urls import validate_tripcom_urls
 from .pipeline.backfill_details import backfill_details_from_wikidata
 from .pipeline.backfill_wikipedia_details import backfill_details_from_wikipedia
+from .pipeline.derive_travel_details import derive_travel_details
 from .pipeline.gov_registry_builder import build_gov_sources_registry
 from .pipeline.gov_validate import validate_gov_sources
 from .pipeline.gov_error_summary import summarize_gov_errors
@@ -210,6 +211,26 @@ def details_backfill_wikipedia(
             os.replace(spots_in, backup_path)
         os.replace(spots_out, spots_in)
     print(f"[green]Details backfill (Wikipedia) done.[/green] {stats}")
+
+
+@app.command()
+def details_derive(
+    spots_in: str = typer.Option(None, help="Input spots.jsonl path"),
+    spots_out: str = typer.Option(None, help="Output jsonl path"),
+    replace: bool = typer.Option(False, help="Replace spots.jsonl with derived output."),
+    backup: bool = typer.Option(True, help="Backup spots.jsonl before replace (use --no-backup to skip)."),
+):
+    spots_in = spots_in or os.path.join(settings.DATA_DIR, "curated", "spots.jsonl")
+    spots_out = spots_out or os.path.join(settings.DATA_DIR, "curated", "spots.details.derived.jsonl")
+    stats = derive_travel_details(spots_in, spots_out)
+    if replace:
+        import datetime as _dt
+        if backup and os.path.exists(spots_in):
+            stamp = _dt.datetime.now().strftime("%Y%m%d%H%M%S")
+            backup_path = f"{spots_in}.bak.{stamp}"
+            os.replace(spots_in, backup_path)
+        os.replace(spots_out, spots_in)
+    print(f"[green]Details derive done.[/green] {stats}")
 
 
 @app.command()

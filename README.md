@@ -16,6 +16,34 @@ Run a crawl:
 python -m maptogo_collector crawl
 ```
 
+## Full Setup (Windows)
+```powershell
+cd maptogo-data-collector
+python -m venv venv
+.\venv\Scripts\activate
+pip install -U pip
+pip install -e .
+```
+
+If you plan to use the Hugging Face report or any network features, ensure you have internet access and install dependencies:
+```powershell
+pip install -r requirements.txt
+```
+
+## Recommended First Run
+1) Clean existing data (optional):
+```powershell
+python -m maptogo_collector clean-spots
+```
+2) Build the official 5A list + enrich:
+```powershell
+python -m maptogo_collector crawl
+```
+3) Generate training dataset:
+```powershell
+python -m maptogo_collector make-dataset
+```
+
 ## Project Structure
 - `src/maptogo_collector/clients/` source clients (MCT, Wikipedia, OSM, Wikidata, media, social APIs)
 - `src/maptogo_collector/pipeline/` orchestration + batch jobs
@@ -50,6 +78,28 @@ python -m maptogo_collector crawl --force
 ```
 Outputs: `data/curated/spots.jsonl`
 
+### Government Source Registry
+1) Add province/city bureau URLs (official only):
+```json
+{
+  "bureaus": [
+    {"name": "安徽省文化和旅游厅", "url": "https://<prov_bureau>/"}
+  ]
+}
+```
+2) Build registry (spot → gov URLs):
+```powershell
+python -m maptogo_collector gov-registry-build
+```
+3) Validate registry against whitelist:
+```powershell
+python -m maptogo_collector gov-validate
+```
+4) Run crawl to merge official bureau content into `text_zh.details`:
+```powershell
+python -m maptogo_collector crawl
+```
+
 ### Clean Existing Spots
 ```powershell
 python -m maptogo_collector clean-spots
@@ -66,6 +116,17 @@ python -m maptogo_collector wikidata-merge --replace --no-backup
 Outputs:
 - `data/raw/wikidata_batch.jsonl`
 - `data/curated/spots.wikidata.jsonl` (or `spots.jsonl` if `--replace`)
+
+### Details Backfill (No Crawl)
+```powershell
+python -m maptogo_collector details-backfill
+python -m maptogo_collector details-backfill --replace
+python -m maptogo_collector details-backfill-wikipedia
+python -m maptogo_collector details-backfill-wikipedia --replace
+```
+Outputs:
+- `data/curated/spots.details.jsonl`
+- `data/curated/spots.details.wiki.jsonl`
 
 ### Wikidata Backfill
 ```powershell
@@ -92,6 +153,7 @@ Outputs:
 ### Hugging Face Hub Report
 ```powershell
 python -m maptogo_collector hf-report
+python -m maptogo_collector hf-report --full-csv-samples
 ```
 Outputs:
 - `data/raw/hf_tourism_report.jsonl`
@@ -180,6 +242,10 @@ Optional:
       {"name": "安徽省文化和旅游厅", "url": "https://<prov_bureau>/"}
     ]
   }
+  ```
+- `data/raw/hf_keywords.json` (Hugging Face search keywords)
+  ```json
+  {"keywords": ["旅行", "旅游", "导游", "景区", "5A", "ChinaTravel"]}
   ```
 
 ## Data Schema (spots.jsonl)

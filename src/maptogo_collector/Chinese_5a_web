@@ -9,7 +9,10 @@ Authoritative / Canonical Sources (for the 5A list)
    - Notes: page text format can change; treat as ground truth
 
 2) MCT announcement releases (official notices)
-   - Example: https://www.gov.cn/lianbo/bumen/202402/content_6931274.htm
+   - Examples:
+     - https://zwgk.mct.gov.cn/zfxxgkml/zykf/202412/t20241227_957450.html
+     - https://zwgk.mct.gov.cn/zfxxgkml/zykf/202412/t20241213_956945.html
+     - https://wlt.hubei.gov.cn/zfxxgk/zc/qtzdgkwj/202402/t20240206_5080234.shtml
    - Use: change log, new 5A approvals with date
 
 3) Provincial culture & tourism portals
@@ -49,6 +52,40 @@ Social / UGC Sources (official API only)
    - Note: Open platform is commerce/merchant-focused; no public content search API
 
 
+Search / Discovery (for finding official pages; do not scrape Baidu content)
+---------------------------------------------------------------------------
+1) Baidu Search (use for discovery only)
+   - URL: https://www.baidu.com/
+   - Use: find official bureau pages or gov portals for a given city/spot
+   - Note: only use to locate official sources; do not crawl Baidu content
+
+
+Baidu discovery workflow (official sources only)
+------------------------------------------------
+Goal: find an official .gov.cn page (bureau page or notice) for each 5A spot.
+
+Query templates (copy/paste)
+- "{spot_name} 文化 旅游 局 site:gov.cn"
+- "{spot_name} 文化和旅游局 site:gov.cn"
+- "{spot_name} 文旅局 site:gov.cn"
+- "{spot_name} 5A 景区 site:gov.cn"
+- "{spot_name} 公示 5A site:gov.cn"
+
+Filtering rules
+- Prefer `*.gov.cn` domains and city/province portals with bureau pages.
+- Avoid commercial travel agencies unless explicitly approved.
+- Use Baidu only to locate official sources, then record the official URL in `gov_sources.json`.
+
+Recording format (example)
+{
+  "黄山风景区": {
+    "urls": [
+      "https://www.<gov_or_bureau_domain>/..."
+    ]
+  }
+}
+
+
 Social Registry (manual mapping)
 --------------------------------
 Path: data/raw/social_registry.json
@@ -83,6 +120,24 @@ Example structure:
     {"name": "安徽省文化和旅游厅", "url": "https://<prov_bureau>/"}
   ]
 }
+
+
+https://www.topchinatravel.com/
+https://www.asiaodysseytravel.com/
+https://www.china-tour.cn/
+https://www.chinaodysseytours.com/
+https://www.tourradar.com/o/truly-china-travel
+https://www.ctripindex.com/general/touroperators/index.php
+https://www.ctg.cn/en/business-travel
+https://www.mafengwo.cn/
+https://www.qyer.com/
+https://www.kensingtontours.com/tours/asia/china
+https://www.baidu.com/s?pd=note&rpf=pc&word=5a%E6%99%AF%E5%8C%BA%E6%98%8E%E7%BB%86&sa=vs_video_top_ugc
+
+https://ada.baidu.com/site/wjzsi0n5/agent?imid=43c547a73d50d789bc1b67f959776c08&config=XzFkIyNzXNq1ULNzmvRBrWD_chdYgv-bcWCYnHb_cM7dugF4cWCBPyAS_nx3sO8dGic_chd9IANzpy7_gv-bcWCBPHKxg1D3nWDYPHDkPW63PHfznjn4PWRYgdtscBsBUNqYXgK-cWCBTyDBQaFVgLPxIZ-suiclcMwETAP9ThfBQaFJUg-xpyfBrW0_cMPdm-q1ULNzmvRBrBFBmy4huybBQaF-XZfBrBF9UMPLugFxUy7zpvwEIv3Bxf&fid=nHT3PjRvnj0srjfznWTdn101njwxnWcdg1D&ch=4&bd_vid=nHT3PjRvnj0srjfznWTdn101njwxnWcdg17xnH0sg1wxnH01P1cvPjfYrjRL&ch=4&bd_bxst=EiaKfK3f0QGrJ5x900DD00zTB0rled7x0f0000CdmUlskOWjqtS3000000000000cDczrHnzn10LPjfzPWTLwDm3nRmdwbR4P1fdwjb1nbnvgH-KFoM8wgDa0000rxAHF96000jyATDeY6000aR0000nztiYJP5r1XUPko1v2TEDV2WH1_Lh1TptqBvYteW7YrWiJoU6zIMZoWOflP2JEQWnenJkErfO000005OOOOOOOOOOm9Qie6
+
+
+https://www.baidu.com/
 
 
 Recommended Pipeline (Canonical -> Enrich -> Social)
@@ -145,6 +200,9 @@ Commands (local)
 
 13) Backfill details from Wikipedia extract (no crawl):
    python -m maptogo_collector details-backfill-wikipedia
+
+14) Derive travel details (routes/attractions) from POIs + geo:
+   python -m maptogo_collector details-derive
 
 14) Build gov_sources.json from bureau index:
    python -m maptogo_collector gov-registry-build
