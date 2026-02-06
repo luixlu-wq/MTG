@@ -11,7 +11,18 @@ class Settings(BaseSettings):
 
     # Enrichment sources
     OVERPASS_URL: str = "https://overpass-api.de/api/interpreter"
+    OVERPASS_URLS: str = ""
+    OVERPASS_SKIP_ERRORS: bool = True
     COMMONS_API: str = "https://commons.wikimedia.org/w/api.php"
+    OPENVERSE_URL: str = "https://api.openverse.engineering"
+    OPENVERSE_LICENSES: str = ""
+    MEDIA_SOURCES: str = "commons,openverse,flickr,europeana,nasa,met"
+    FLICKR_API_KEY: str = ""
+    FLICKR_LICENSES: str = "4,5,7,8,9,10"
+    EUROPEANA_API_KEY: str = ""
+    EUROPEANA_SEARCH_URL: str = "https://api.europeana.eu/record/v2/search.json"
+    EUROPEANA_REUSABILITY: str = "open"
+    NASA_API_KEY: str = ""
     GOV_SOURCES_PATH: str = "./data/raw/gov_sources.json"
     GOV_BUREAUS_PATH: str = "./data/raw/gov_bureaus.json"
     GOV_REQUESTS_PER_SEC: float = 0.5
@@ -32,6 +43,10 @@ class Settings(BaseSettings):
     TIKTOK_CLIENT_KEY: str = ""
     TIKTOK_ACCESS_TOKEN: str = ""
     WIKIDATA_SPARQL_URL: str = "https://query.wikidata.org/sparql"
+    WIKIDATA_SPARQL_URLS: str = ""
+    WIKIDATA_SPARQL_ENABLED: bool = True
+    WIKIDATA_BATCH_ENABLED: bool = True
+    WIKIDATA_SPARQL_LOOSE: bool = True
 
     # Runtime
     REQUESTS_PER_SEC: float = 1.0
@@ -40,6 +55,14 @@ class Settings(BaseSettings):
     class Config:
         env_file = ".env"
         extra = "ignore"
+
+    def __init__(self, **values):
+        super().__init__(**values)
+        # Treat empty/None as no limit.
+        if isinstance(self.MAX_SPOTS, str) and not self.MAX_SPOTS.strip():
+            self.MAX_SPOTS = 0
+        if self.MAX_SPOTS is None:
+            self.MAX_SPOTS = 0
 
 
 settings = Settings()

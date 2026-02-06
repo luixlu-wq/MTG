@@ -7,3 +7,4 @@ tenacity
 typer
 rich
 sqlite-utils
+huggingface_hub

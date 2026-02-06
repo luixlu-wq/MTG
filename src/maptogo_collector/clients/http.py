@@ -28,6 +28,8 @@ def _client(extra_headers: dict | None = None):
     headers = {
         "User-Agent": settings.USER_AGENT,
         "Accept": "text/html,application/json;q=0.9,*/*;q=0.8",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6",
+        "Accept-Encoding": "gzip, deflate, br",
     }
     if extra_headers:
         headers.update(extra_headers)

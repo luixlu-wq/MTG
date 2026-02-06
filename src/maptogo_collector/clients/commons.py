@@ -1,9 +1,12 @@
 import os
 from typing import Iterable
 import httpx
+import logging
 
 from .http import post_form, get_bytes
 from ..config import settings
+
+_log = logging.getLogger(__name__)
 
 
 def _safe_filename(title: str) -> str:
@@ -49,6 +52,41 @@ async def search_files(query: str, limit: int = 10) -> list[str]:
     data = await post_form(settings.COMMONS_API, payload)
     titles = [it["title"] for it in data.get("query", {}).get("search", [])]
     # Basic filter early
+    titles = [t for t in titles if not _is_bad_ext(t)]
+    return titles
+
+
+async def search_categories(query: str, limit: int = 10) -> list[str]:
+    """
+    Search for Commons categories by name (returns category titles).
+    """
+    payload = {
+        "action": "query",
+        "format": "json",
+        "list": "search",
+        "srsearch": f"category:{query}",
+        "srlimit": str(limit),
+    }
+    data = await post_form(settings.COMMONS_API, payload)
+    titles = [it["title"] for it in data.get("query", {}).get("search", [])]
+    return titles
+
+
+async def category_files(category_title: str, limit: int = 12) -> list[str]:
+    """
+    List file titles under a Commons category.
+    """
+    payload = {
+        "action": "query",
+        "format": "json",
+        "list": "categorymembers",
+        "cmtitle": category_title,
+        "cmtype": "file",
+        "cmlimit": str(limit),
+    }
+    data = await post_form(settings.COMMONS_API, payload)
+    items = data.get("query", {}).get("categorymembers", []) or []
+    titles = [it.get("title") for it in items if it.get("title")]
     titles = [t for t in titles if not _is_bad_ext(t)]
     return titles
 
@@ -124,22 +162,45 @@ async def download(item: dict, out_dir: str) -> str | None:
     url = item.get("url")
     if not url:
         return None
+    title = item.get("title") or ""
 
     os.makedirs(out_dir, exist_ok=True)
-    filename = _safe_filename(item.get("title", "commons_file"))
+    filename = _safe_filename(title or "commons_file")
     path = os.path.join(out_dir, filename)
 
     if os.path.exists(path) and os.path.getsize(path) > 0:
         return path
 
+    # Wikimedia sometimes blocks generic requests; retry with referer
     try:
-        # Wikimedia prefers a commons referer sometimes
-        content = await get_bytes(url, referer="https://commons.wikimedia.org/")
+        content = await get_bytes(url)
     except httpx.HTTPStatusError as e:
-        # 403 or other: don't crash your whole pipeline
-        return None
+        if e.response is not None and e.response.status_code == 403:
+            try:
+                content = await get_bytes(url, referer="https://commons.wikimedia.org/")
+                if content:
+                    _log.info("commons.download retry_referer ok title=%s", title)
+            except httpx.HTTPStatusError:
+                content = None
+            except Exception:
+                content = None
+        else:
+            return None
     except Exception:
         return None
+
+    # Final fallback: Special:FilePath/<filename>
+    if not content and title:
+        fn = title.split(":", 1)[-1]
+        fallback = f"https://commons.wikimedia.org/wiki/Special:FilePath/{fn}"
+        try:
+            content = await get_bytes(fallback, referer="https://commons.wikimedia.org/")
+            if content:
+                _log.info("commons.download fallback_filepath ok title=%s", title)
+        except httpx.HTTPStatusError:
+            content = None
+        except Exception:
+            content = None
 
     # sanity: avoid writing empty
     if not content:

@@ -44,6 +44,26 @@ python -m maptogo_collector crawl
 python -m maptogo_collector make-dataset
 ```
 
+## Recommended Detail Enrichment Flow
+1) Crawl and build base data:
+```powershell
+python -m maptogo_collector crawl
+```
+2) Wikidata batch + merge:
+```powershell
+python -m maptogo_collector wikidata-batch --max-spots 200
+python -m maptogo_collector wikidata-merge --replace
+```
+3) Backfill details from Wikidata + Wikipedia:
+```powershell
+python -m maptogo_collector details-backfill --replace
+python -m maptogo_collector details-backfill-wikipedia --replace
+```
+4) Derive routes/attractions from geo + POIs:
+```powershell
+python -m maptogo_collector details-derive --replace
+```
+
 ## Project Structure
 - `src/maptogo_collector/clients/` source clients (MCT, Wikipedia, OSM, Wikidata, media, social APIs)
 - `src/maptogo_collector/pipeline/` orchestration + batch jobs
@@ -70,13 +90,17 @@ All commands are invoked via:
 ```powershell
 python -m maptogo_collector <command> [options]
 ```
+Each command writes a log file to `maptogo-data-collector/log/<command>-<timestamp>.log`.
 
 ### Core Crawl
 ```powershell
 python -m maptogo_collector crawl
 python -m maptogo_collector crawl --force
+python -m maptogo_collector crawl --skip-osm
 ```
 Outputs: `data/curated/spots.jsonl`
+Use `--skip-osm` when Overpass is timing out or blocked. By default, Overpass errors are skipped to keep the crawl running.
+When enabled, the crawl logs `osm_skip enabled (Overpass disabled)` once at start.
 
 ### Government Source Registry
 1) Add province/city bureau URLs (official only):
@@ -95,6 +119,8 @@ python -m maptogo_collector gov-registry-build
 ```powershell
 python -m maptogo_collector gov-validate
 ```
+Outputs:
+- `data/raw/gov_sources_report.jsonl`
 4) Run crawl to merge official bureau content into `text_zh.details`:
 ```powershell
 python -m maptogo_collector crawl
@@ -116,6 +142,7 @@ python -m maptogo_collector wikidata-merge --replace --no-backup
 Outputs:
 - `data/raw/wikidata_batch.jsonl`
 - `data/curated/spots.wikidata.jsonl` (or `spots.jsonl` if `--replace`)
+Note: batch uses SPARQL first; if empty, it falls back to Wikidata API search (label-based).
 
 ### Details Backfill (No Crawl)
 ```powershell
@@ -127,6 +154,15 @@ python -m maptogo_collector details-backfill-wikipedia --replace
 Outputs:
 - `data/curated/spots.details.jsonl`
 - `data/curated/spots.details.wiki.jsonl`
+
+### Details Derive (Routes + Attractions)
+Derives travel routes and attraction waypoints from existing `geo` + `pois`.
+```powershell
+python -m maptogo_collector details-derive
+python -m maptogo_collector details-derive --replace
+```
+Outputs:
+- `data/curated/spots.details.derived.jsonl`
 
 ### Wikidata Backfill
 ```powershell
@@ -147,8 +183,62 @@ python -m maptogo_collector social-registry-update --dry-run
 Outputs:
 - `data/raw/social/youtube.jsonl`
 - `data/raw/social/tiktok.jsonl`
+
+### Pictures / Media Collection
+Collects open-licensed images and stores license + attribution with each media item.
+
+Sources:
+- Wikimedia Commons (category + file search)
+- Openverse (license-filtered)
+- Flickr (CC/PD licenses via API)
+- Europeana (open cultural heritage; API key required)
+- NASA Image & Video Library (public domain)
+- The Met Open Access (public domain)
+
+Run:
+```powershell
+python -m maptogo_collector media-collect --max-spots 50
+python -m maptogo_collector media-collect --max-spots 50 --per-source 8
+python -m maptogo_collector media-collect --min-attribution
+python -m maptogo_collector media-collect --replace
+```
+
+Outputs:
+- `data/curated/spots.media.jsonl`
+- Downloads to `data/media/commons/` (Commons), optional Pexels videos to `data/media/pexels/`
+
+Notes:
+- `--min-attribution` keeps only items that include license + creator/credit.
+- `--replace` will back up `spots.jsonl` then overwrite it with media-enriched output.
+- `MEDIA_SOURCES` controls which providers run (comma/semicolon list). Set to `commons,flickr,europeana,nasa,met` if Openverse is unstable.
+- Risky to scrape at scale (manual only; likely anti-bot if automated): PublicDomainPictures.net, StockSnap.io, Gratisography.
+
+Media schema (example):
+```json
+{
+  "source": "commons",
+  "title": "File:Huangshan_Sunrise.jpg",
+  "url": "https://commons.wikimedia.org/wiki/File:Huangshan_Sunrise.jpg",
+  "image_url": "https://upload.wikimedia.org/...",
+  "license": "cc-by-sa-4.0",
+  "creator": "Example Photographer",
+  "credit": "Example Photographer / Wikimedia Commons",
+  "attribution": "Example Photographer, CC BY-SA 4.0",
+  "local_path": "data/media/commons/Huangshan_Sunrise.jpg"
+}
+```
 - `data/raw/youtube_channels.jsonl`
 - `data/raw/social_registry.json`
+
+### Media Collection (Open License)
+Collects open-license image URLs + attribution (no downloads).
+```powershell
+python -m maptogo_collector media-collect --max-spots 50 --per-source 6
+python -m maptogo_collector media-collect --min-attribution
+python -m maptogo_collector media-collect --replace
+```
+Outputs:
+- `data/curated/spots.media.jsonl` (or `spots.jsonl` if `--replace`)
 
 ### Hugging Face Hub Report
 ```powershell
@@ -188,6 +278,15 @@ MAX_SPOTS=0
 COMMONS_DOWNLOAD=true
 PEXELS_API_KEY=
 PEXELS_DOWNLOAD=false
+OPENVERSE_URL=https://api.openverse.engineering
+OPENVERSE_LICENSES=by,by-sa,cc0,pdm,cc-by-nc,cc-by-nc-sa,cc-by-nd,cc-by-nc-nd
+MEDIA_SOURCES=commons,openverse,flickr,europeana,nasa,met
+FLICKR_API_KEY=
+FLICKR_LICENSES=4,5,7,8,9,10
+EUROPEANA_API_KEY=
+EUROPEANA_SEARCH_URL=https://api.europeana.eu/record/v2/search.json
+EUROPEANA_REUSABILITY=open
+NASA_API_KEY=
 
 # YouTube
 YOUTUBE_API_KEY=
@@ -201,6 +300,15 @@ TIKTOK_ACCESS_TOKEN=
 
 # Wikidata SPARQL
 WIKIDATA_SPARQL_URL=https://query.wikidata.org/sparql
+WIKIDATA_SPARQL_URLS=https://query.wikidata.org/sparql
+WIKIDATA_SPARQL_ENABLED=true
+WIKIDATA_BATCH_ENABLED=true
+WIKIDATA_SPARQL_LOOSE=true
+
+# Overpass (OSM)
+OVERPASS_URL=https://overpass-api.de/api/interpreter
+OVERPASS_URLS=https://overpass-api.de/api/interpreter;https://overpass.kumi.systems/api/interpreter;https://overpass.nchc.org.tw/api/interpreter
+OVERPASS_SKIP_ERRORS=true
 
 # Government sources
 GOV_SOURCES_PATH=./data/raw/gov_sources.json
@@ -214,6 +322,7 @@ HF_KEYWORDS_PATH=./data/raw/hf_keywords.json
 HF_REQUESTS_PER_SEC=1.0
 HF_RETRY_ATTEMPTS=3
 ```
+Note: `OVERPASS_SKIP_ERRORS` defaults to true even if not set.
 
 ## Input Files
 Optional:
@@ -243,6 +352,7 @@ Optional:
     ]
   }
   ```
+- `data/raw/gov_bureaus_missing_report.md` (manual gap report; optional)
 - `data/raw/hf_keywords.json` (Hugging Face search keywords)
   ```json
   {"keywords": ["旅行", "旅游", "导游", "景区", "5A", "ChinaTravel"]}
@@ -258,7 +368,26 @@ Each line is a JSON object like:
   "grade": "5A",
   "listed_year": 2007,
   "geo": {"lat": 30.133, "lon": 118.166, "confidence": 0.85, "source": "osm_overpass_scored"},
-  "text_zh": {"short_intro": "...", "highlights": ["..."]},
+  "text_zh": {
+    "short_intro": "...",
+    "highlights": ["..."],
+    "details": {
+      "history": ["..."],
+      "culture": ["..."],
+      "logistics": ["..."],
+      "mythology": ["..."],
+      "location": {"lat": 30.133, "lon": 118.166},
+      "attractions": [{"name": "...", "type": "viewpoint", "lat": 30.1, "lon": 118.1}],
+      "routes": [
+        {
+          "name": "short",
+          "duration_minutes": 120,
+          "waypoints": [{"name": "...", "type": "viewpoint"}],
+          "quality": {"waypoint_count": 3, "distance_m": 2400}
+        }
+      ]
+    }
+  },
   "pois": [{"name": "...", "type": "viewpoint"}],
   "media": [{"source": "wikimedia_commons", "title": "File:...", "url": "..."}],
   "sources": {"mct": {"url": "..."}, "wikidata": {"id": "Q..."}},

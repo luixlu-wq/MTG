@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import logging
 from dataclasses import dataclass
 from bs4 import BeautifulSoup
 
@@ -30,6 +31,8 @@ _BAD_NAME_HINTS = [
     "文化和旅游部", "文化和旅游", "文旅部", "国家", "试点", "监督", "示范",
     "指标", "考核", "结果", "序号", "年份"
 ]
+
+_log = logging.getLogger(__name__)
 
 # Match patterns like:
 # 八达岭—慕田峪长城旅游区, 北京市, 2007年
@@ -74,10 +77,12 @@ def _normalize_whitespace(text: str) -> str:
 def _parse_from_text(text: str, source_url: str) -> list[MctSpot]:
     text = _normalize_whitespace(text)
     hits: list[MctSpot] = []
+    total_matches = 0
 
     # Normalize Chinese punctuation to improve regex matches
     text2 = text.replace("；", ";").replace("，", ",")
     for m in _RE_ITEM.finditer(text2):
+        total_matches += 1
         name = m.group("name").strip()
         prov = (m.group("prov") or "").strip() or None
         year = int(m.group("year"))
@@ -92,6 +97,7 @@ def _parse_from_text(text: str, source_url: str) -> list[MctSpot]:
 
     # If province missing, we can try to infer from nearby tokens (best-effort)
     # Not required; normalization happens later anyway.
+    _log.info("mct.parse_text source=%s matches=%s accepted=%s", source_url, total_matches, len(hits))
     return hits
 
 
@@ -107,17 +113,20 @@ async def fetch_mct_5a_list() -> list[MctSpot]:
     # Primary: official query page (has a big text block listing spots)
     primary_url = settings.MCT_5A_URL
     html = await get_text(primary_url)
+    _log.info("mct.fetch primary_url=%s html_bytes=%s", primary_url, len(html.encode("utf-8")))
     soup = BeautifulSoup(html, "lxml")
 
     # Get visible text and parse
     page_text = soup.get_text("\n")
     spots = _parse_from_text(page_text, source_url=primary_url)
+    _log.info("mct.fetch primary_parsed=%s", len(spots))
 
     # Fallback: data service page that also lists 5A attractions
     if len(spots) < 50:
         fallback_url = "https://sjfw.mct.gov.cn/site/dataservice/rural?type=10"
         try:
             html2 = await get_text(fallback_url)
+            _log.info("mct.fetch fallback_url=%s html_bytes=%s", fallback_url, len(html2.encode("utf-8")))
             soup2 = BeautifulSoup(html2, "lxml")
             txt2 = soup2.get_text("\n")
             # This page sometimes lists province headings + inline entries
@@ -136,6 +145,7 @@ async def fetch_mct_5a_list() -> list[MctSpot]:
                     year = int(m.group("year"))
                     out2.append(MctSpot(name=name, province=cur_prov, year=year, source_url=fallback_url))
             spots.extend(out2)
+            _log.info("mct.fetch fallback_parsed=%s", len(out2))
         except Exception:
             pass
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import logging
 from datetime import datetime, timezone
 import json
 import re
@@ -66,9 +67,10 @@ def _load_wikidata_batch(path: str) -> dict:
     return out
 
 
-async def run_all(force: bool = False):
+async def run_all(force: bool = False, skip_osm: bool = False):
     ensure_dirs()
     init_db()
+    logging.getLogger(__name__).info("crawl_start skip_osm=%s force=%s", skip_osm, force)
 
     out_jsonl = os.path.join(settings.DATA_DIR, "curated", "spots.jsonl")
     if os.path.exists(out_jsonl):
@@ -84,6 +86,7 @@ async def run_all(force: bool = False):
 
     spots = await fetch_mct_5a_list()
     if settings.MAX_SPOTS and len(spots) > settings.MAX_SPOTS:
+        logging.getLogger(__name__).info("max_spots applied=%s total=%s", settings.MAX_SPOTS, len(spots))
         spots = spots[: settings.MAX_SPOTS]
 
     commons_dir = os.path.join(settings.DATA_DIR, "media", "commons")
@@ -92,6 +95,7 @@ async def run_all(force: bool = False):
     written = 0
     skipped_unchanged = 0
     invalid = 0
+    osm_skip_logged = False
 
     for s in spots:
         prov = normalize_province(s.province)
@@ -211,22 +215,37 @@ async def run_all(force: bool = False):
                 record["text_zh"] = tz
 
         # Geo + POIs
-        geo_raw = await geocode_best(s.name, province=prov)
-        if geo_raw:
-            record["geo"] = {
-                "lat": geo_raw["lat"],
-                "lon": geo_raw["lon"],
-                "confidence": geo_raw["confidence"],
-                "source": geo_raw["source"],
-            }
-            record["sources"]["osm"] = geo_raw.get("osm", {})
-            record["sources"]["geo_alternatives"] = geo_raw.get("alternatives", [])
-            record["pois"] = await nearby_pois(geo_raw["lat"], geo_raw["lon"], radius=2000)
-            details = record["text_zh"].get("details") or {}
-            if not details.get("logistics"):
-                details["logistics"] = derive_logistics_from_pois(record["pois"])
-            record["text_zh"]["details"] = details
-        elif wikidata and wikidata.get("coord"):
+        geo_raw = None
+        if skip_osm:
+            if not osm_skip_logged:
+                logging.getLogger(__name__).info("osm_skip enabled (Overpass disabled)")
+                osm_skip_logged = True
+        else:
+            try:
+                geo_raw = await geocode_best(s.name, province=prov)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("overpass.geocode_best failed; continuing without OSM geo: %s", exc)
+                geo_raw = None
+            if geo_raw:
+                record["geo"] = {
+                    "lat": geo_raw["lat"],
+                    "lon": geo_raw["lon"],
+                    "confidence": geo_raw["confidence"],
+                    "source": geo_raw["source"],
+                }
+                record["sources"]["osm"] = geo_raw.get("osm", {})
+                record["sources"]["geo_alternatives"] = geo_raw.get("alternatives", [])
+                try:
+                    record["pois"] = await nearby_pois(geo_raw["lat"], geo_raw["lon"], radius=2000)
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("overpass.nearby_pois failed; continuing without POIs: %s", exc)
+                    record["pois"] = []
+                details = record["text_zh"].get("details") or {}
+                if not details.get("logistics"):
+                    details["logistics"] = derive_logistics_from_pois(record["pois"])
+                record["text_zh"]["details"] = details
+
+        if (not record.get("geo")) and wikidata and wikidata.get("coord"):
             record["geo"] = {
                 "lat": wikidata["coord"].get("lat"),
                 "lon": wikidata["coord"].get("lon"),

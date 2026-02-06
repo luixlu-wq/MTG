@@ -1,9 +1,13 @@
 import re
+import logging
+import httpx
 
 from .http import post_form
 from ..config import settings
 from ..utils.geo_score import score_candidate
 
+
+_log = logging.getLogger(__name__)
 
 def _escape_osm_value(s: str) -> str:
     return (s or "").replace("\\", "\\\\").replace('"', '\\"')
@@ -22,6 +26,14 @@ def _spot_query(name: str) -> str:
     );
     out center 60;
     """
+
+
+def _overpass_urls() -> list[str]:
+    raw = (settings.OVERPASS_URLS or "").strip()
+    if raw:
+        parts = [p.strip() for p in re.split(r"[;,]", raw) if p.strip()]
+        return parts if parts else [settings.OVERPASS_URL]
+    return [settings.OVERPASS_URL]
 
 
 def _poi_query(lat: float, lon: float, radius: int = 1500) -> str:
@@ -57,7 +69,25 @@ def _center(e):
 
 
 async def geocode_best(name: str, province: str | None = None) -> dict | None:
-    data = await post_form(settings.OVERPASS_URL, {"data": _spot_query(name)})
+    last_err: Exception | None = None
+    data = None
+    for url in _overpass_urls():
+        try:
+            data = await post_form(url, {"data": _spot_query(name)})
+            break
+        except Exception as exc:
+            last_err = exc
+            if isinstance(exc, httpx.HTTPStatusError) and 400 <= exc.response.status_code < 500:
+                break
+            _log.warning("overpass.geocode_best failed on %s: %s", url, exc)
+            continue
+    if data is None:
+        if settings.OVERPASS_SKIP_ERRORS:
+            _log.warning("overpass.geocode_best skipped for %s (all endpoints failed)", name)
+            return None
+        if last_err:
+            raise last_err
+        return None
     elems = data.get("elements", [])
     candidates = []
 
@@ -96,7 +126,25 @@ async def geocode_best(name: str, province: str | None = None) -> dict | None:
 
 
 async def nearby_pois(lat: float, lon: float, radius: int = 1500) -> list[dict]:
-    data = await post_form(settings.OVERPASS_URL, {"data": _poi_query(lat, lon, radius)})
+    last_err: Exception | None = None
+    data = None
+    for url in _overpass_urls():
+        try:
+            data = await post_form(url, {"data": _poi_query(lat, lon, radius)})
+            break
+        except Exception as exc:
+            last_err = exc
+            if isinstance(exc, httpx.HTTPStatusError) and 400 <= exc.response.status_code < 500:
+                break
+            _log.warning("overpass.nearby_pois failed on %s: %s", url, exc)
+            continue
+    if data is None:
+        if settings.OVERPASS_SKIP_ERRORS:
+            _log.warning("overpass.nearby_pois skipped for lat=%s lon=%s (all endpoints failed)", lat, lon)
+            return []
+        if last_err:
+            raise last_err
+        return []
     out = []
     for e in data.get("elements", []):
         c = e.get("center") or {}
